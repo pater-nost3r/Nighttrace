@@ -86,6 +86,7 @@ function setupSettings() {
 /* ---------------- Veil (loading / errors on the image) ---------------- */
 function veil(content) {
   const v = $("veil");
+  v.classList.remove("over-preview");
   if (!content) { v.hidden = true; v.replaceChildren(); return; }
   v.hidden = false;
   v.replaceChildren(h("div", { class: "box" }, ...content));
@@ -132,13 +133,15 @@ function errorText(e) {
 }
 
 /* ---------------- Loading a set of frames ---------------- */
-async function loadFrames(manifest, { signal, onProgress }) {
-  const infos = [...manifest.frames].sort((x, y) => Date.parse(x.date_avg) - Date.parse(y.date_avg));
+const byDate = (manifest) => [...manifest.frames].sort((x, y) => Date.parse(x.date_avg) - Date.parse(y.date_avg));
+// `first` lists the indices (in date order) to finish before the others start, so they get the whole connection.
+async function loadFrames(manifest, { signal, onProgress, first = [] }) {
+  const infos = byDate(manifest);
   const out = new Array(infos.length);
-  let done = 0, next = 0;
+  let done = 0, next = 0, queue = first;
   const worker = async () => {
-    while (next < infos.length) {
-      const i = next++, info = infos[i];
+    while (next < queue.length) {
+      const i = queue[next++], info = infos[i];
       const url = info.file ? info.file : `/api/frame?${new URLSearchParams({ ra: manifest.field.ra, dec: manifest.field.dec, id: info.id })}`;
       let res;
       try { res = await fetchRetry(url, { signal, binary: true }); } catch (e) { if (e.name === "AbortError") throw e; e.frameId = info.obsid; throw e; }
@@ -147,25 +150,57 @@ async function loadFrames(manifest, { signal, onProgress }) {
       frame.info = info;
       frame.stats = frameStats(frame);
       out[i] = frame;
-      onProgress?.(++done, infos.length);
+      onProgress?.(++done, infos.length, out);
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(first.map(worker));
+  queue = [...infos.keys()].filter((i) => !first.includes(i)); next = 0;
+  // Prepared files come from the CDN; /api/frame is computed on the server, so it gets fewer parallel requests.
+  await Promise.all(Array.from({ length: infos.every((i) => i.file) ? 6 : 3 }, worker));
   return out;
+}
+
+// First visit only: show frames A and B as soon as they arrive, while the other dates are still loading.
+function previewPair(A, B, opts) {
+  const stretch = sharedStretch([A, B], opts.contrast || S.contrast);
+  for (const [id, f] of [["canA", A], ["canB", B]]) {
+    const ctx = $(id).getContext("2d"), img = ctx.createImageData(f.width, f.height);
+    renderGray(f, stretch, img.data);
+    ctx.putImageData(img, 0, 0);
+  }
+  $("canB").hidden = false; $("split").hidden = false;
+  if (opts.view) applyView(opts.view);
+  else { fit(); if (opts.zoom) zoomAt(opts.zoom, ...viewCenter()); }
 }
 
 async function openManifest(manifest, opts = {}) {
   const seq = ++S.loadSeq;
-  stopBlink();
+  stopBlink(true);
   const controller = new AbortController();
   S.loadAbort?.abort(); S.loadAbort = controller;
   veil([h("p", {}, t("stage.frames", { done: 0, total: manifest.frames.length }))]);
+  const infos = byDate(manifest);
+  const find = (sel, fallback) => {
+    if (sel === "first") return 0; if (sel === "last") return infos.length - 1;
+    const i = infos.findIndex((f) => f.id === sel || f.obsid === sel);
+    return i >= 0 ? i : fallback;
+  };
+  let a = find(opts.a ?? "first", 0), b = find(opts.b ?? "last", infos.length - 1);
+  if (a === b) b = a === 0 ? 1 : 0;
+  const canPreview = !S.frames.length && (opts.mode || "swipe") === "swipe";
+  let previewed = false;
   let frames;
   try {
-    frames = await loadFrames(manifest, { signal: controller.signal,
-      onProgress: (d, n) => { if (seq === S.loadSeq) veil([h("p", {}, t("stage.frames", { done: d, total: n }))]); } });
+    frames = await loadFrames(manifest, { signal: controller.signal, first: canPreview ? [a, b] : [],
+      onProgress: (d, n, out) => {
+        if (seq !== S.loadSeq) return;
+        if (canPreview && !previewed && out[a] && out[b]) { previewPair(out[a], out[b], opts); previewed = true; }
+        veil([h("p", {}, t("stage.frames", { done: d, total: n }))]);
+        $("veil").classList.toggle("over-preview", previewed);
+      } });
   } catch (e) {
     if (e.name === "AbortError" || seq !== S.loadSeq) return false;
+    if (previewed) { for (const id of ["canA", "canB"]) $(id).getContext("2d").clearRect(0, 0, 512, 512); $("split").hidden = true; }
     veilError(t("error.frame", { id: e.frameId || "?" }) + " " + errorText(e),
       [h("button", { class: "btn", type: "button", onclick: () => openManifest(manifest, opts) }, t("action.retry"))]);
     return false;
@@ -181,13 +216,7 @@ async function openManifest(manifest, opts = {}) {
   S.candidates = []; S.active = null; S.nextId = 1; S.note = "";
   if (opts.contrast) { S.contrast = opts.contrast; $("contrastSel").value = opts.contrast; }
   restyle();
-  const find = (sel, fallback) => {
-    if (sel === "first") return 0; if (sel === "last") return frames.length - 1;
-    const i = frames.findIndex((f) => f.info.id === sel || f.info.obsid === sel);
-    return i >= 0 ? i : fallback;
-  };
-  S.a = find(opts.a ?? "first", 0); S.b = find(opts.b ?? "last", frames.length - 1);
-  if (S.a === S.b) S.b = S.a === 0 ? 1 : 0;
+  S.a = a; S.b = b;
   if (opts.marks) {
     for (const m of opts.marks) {
       const id = S.nextId++;
@@ -197,7 +226,7 @@ async function openManifest(manifest, opts = {}) {
   }
   S.note = opts.note || "";
   $("noteIn").value = S.note;
-  S.mode = "swipe";
+  S.mode = "swipe"; S.blinkOn = true; S.blinkShow = 0;
   setTool("inspect");
   veil(null);
   if (opts.view) applyView(opts.view);
@@ -387,7 +416,7 @@ function draw() {
   $("split").hidden = S.mode !== "swipe";
   // tags
   const tag = (el, slot, f, extra) => {
-    el.replaceChildren(h("span", { class: slot === "a" ? "tag-a-dot" : "tag-b-dot" }), h("b", {}, slot.toUpperCase()), " " + dateUTC(f.info.date_avg, false) + " · λ " + num(f.info.wavelength_um, 3) + (extra || ""));
+    el.replaceChildren(h("span", { class: slot === "a" ? "tag-a-dot" : "tag-b-dot" }), h("b", {}, slot.toUpperCase()), " " + dateUTC(f.info.date_avg, false), h("span", { class: "tag-sep" }, " · "), h("span", { class: "tag-wl" }, "λ " + num(f.info.wavelength_um, 3) + (extra || "")));
   };
   const showA = S.mode !== "single" || S.slot === "a", showB = S.mode !== "single" || S.slot === "b";
   if (S.mode === "blink") { tag($("tagA"), S.blinkShow ? "b" : "a", main); $("tagB").hidden = true; $("tagA").hidden = false; }
@@ -836,7 +865,7 @@ function openCard() {
   const frameRow = (slot, f) => h("tr", {}, h("td", {}, h("span", { class: "badge " + slot.toLowerCase() }, slot)), h("td", { class: "mono" }, f.obsid),
     h("td", { class: "mono" }, dateUTC(f.date_avg) + " UTC"), h("td", { class: "mono" }, `${num(f.wavelength_um, 4)} ± ${num(f.bandwidth_um / 2, 4)} µm`),
     h("td", { class: "mono" }, `${f.release} ${f.processing_version} D${f.detector}`),
-    h("td", {}, ...[["IRSA", f.links?.irsa_file], ["AWS", f.links?.aws_file]].map(([k, u]) => safeHref(u) ? h("a", { href: safeHref(u), target: "_blank", rel: "noopener noreferrer" }, k + " ↗ ") : null)));
+    h("td", {}, ...[["IRSA", f.links?.irsa_file], ["AWS", f.links?.aws_file]].map(([k, u]) => safeHref(u) ? h("a", { href: safeHref(u), target: "_blank", rel: "noopener noreferrer" }, k + " ↗") : null)));
   const marks = S.candidates.filter((c) => c.points.length);
   const order = new Map(S.frames.map((f) => [f.info.id, f.info]));
   const limits = [t("card.limit.always")];

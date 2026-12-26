@@ -157,6 +157,9 @@ label.inline { display: inline-flex; align-items: center; gap: 8px; color: var(-
 .zoom button + button { border-top: 1px solid rgba(255,255,255,.25); }
 .source-line { position: absolute; left: 8px; bottom: 6px; margin: 0; font-size: 11px; color: #d8d8d4; background: rgba(0,0,0,.6); padding: 1px 6px; pointer-events: none; max-width: calc(100% - 16px); }
 .veil { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; background: rgba(0,0,0,.78); color: #f4f4f2; }
+.veil.over-preview { background: none; place-items: end center; padding-bottom: 40px; }
+.veil.over-preview .box { padding: 4px 12px; background: rgba(0,0,0,.78); border: 1px solid rgba(255,255,255,.25); }
+.veil.over-preview p { margin: 0; }
 .veil .box { max-width: 52ch; display: grid; gap: 12px; justify-items: center; }
 .veil .err::before { content: "⚠ "; color: #ff9a9e; }
 .veil .btn { color: var(--text); }
@@ -251,6 +254,7 @@ textarea { width: 100%; resize: vertical; }
 .j-table th, .j-table td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .j-table th { color: var(--muted); font-weight: 500; }
 .j-table td.mono { font-size: 12px; overflow-wrap: anywhere; }
+.j-table a { display: inline-block; white-space: nowrap; margin-right: 8px; }
 .j-note { white-space: pre-wrap; font-size: 15px; border-left: 2px solid var(--line-strong); padding-left: 10px; }
 .noscript { padding: 20px; }
 
@@ -260,12 +264,13 @@ textarea { width: 100%; resize: vertical; }
   :root { --bar-h: 52px; }
   .bar { gap: 8px; padding: 0 10px; }
   .brand-name { display: none; }
-  .field-btn { flex: 1; max-width: none; }
+  .field-btn { flex: 1; max-width: none; padding: 4px 10px; align-items: center; min-height: 40px; }
+  .field-name { font-size: 13px; line-height: 1.25; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .field-coords, .field-label { display: none; }
-  #startBtn { padding: 0 10px; }
+  #startBtn { padding: 0 10px; width: min-content; flex: none; font-size: 13px; line-height: 1.2; white-space: normal; }
   #panelBtn { display: none; }
   .work, .work.collapsed { grid-template-columns: 1fr; height: auto; min-height: calc(100dvh - var(--bar-h)); padding-bottom: 64px; }
-  .stage { grid-template-rows: auto auto auto auto; }
+  .stage { grid-template-rows: auto auto auto auto; align-content: start; }
   .viewer { margin: 0; height: min(100vw, 64dvh); border-left: 0; border-right: 0; }
   .tools { padding: 8px 10px 2px; gap: 8px; }
   .contrast { margin-left: 0; }
@@ -285,9 +290,16 @@ textarea { width: 100%; resize: vertical; }
   .sheet-handle span { width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); }
   .sheet-handle b { font-weight: 500; font-size: 14px; }
   .tag { font-size: 11px; max-width: 44%; }
+  .tag-sep { display: none; } .tag-wl { display: block; }
+  .grip { top: 70%; }
   .tag-b { right: 52px; }
   .j-sec { grid-template-columns: 1fr; gap: 4px; }
   .card article { padding: 16px; }
+  .j-head { grid-template-columns: auto minmax(0, 1fr); }
+  .j-head .meta { grid-column: 1 / -1; text-align: left; overflow-wrap: anywhere; }
+  .j-table tr { display: grid; grid-template-columns: 32px minmax(0, 1fr); padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .j-table td { grid-column: 2; padding: 1px 0; border: 0; }
+  .j-table td:first-child { grid-column: 1; grid-row: 1 / span 5; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 @media print {
